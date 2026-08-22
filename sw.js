@@ -3,7 +3,7 @@
    walau sedang tidak ada internet. Tidak menyentuh data listing/klien
    (data itu ada di penyimpanan browser, terpisah dari cache ini). */
 
-var VERSION = 'ph-v1';
+var VERSION = 'ph-v2';
 var SHELL = [
   './',
   './index.html',

@@ -226,6 +226,10 @@ main{flex:1;min-width:0;padding-bottom:calc(var(--nav-h) + env(safe-area-inset-b
 .chip.on{background:var(--chipbg);color:var(--chipfg);border-color:var(--chipbg)}
 
 /* ---------- empty ---------- */
+.seg{display:flex;gap:4px;background:var(--line2);border:1px solid var(--line);padding:4px;border-radius:13px;margin-bottom:12px}
+.seg-b{flex:1;padding:9px 6px;border-radius:10px;font-family:var(--disp);font-weight:600;font-size:13px;color:var(--ink2);display:flex;align-items:center;justify-content:center;gap:6px}
+.seg-b i{font-style:normal;font-family:var(--mono);font-size:11px;opacity:.65}
+.seg-b.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px var(--shadow)}
 .banner{margin:14px 0 0;padding:11px 13px;border-radius:11px;background:var(--amber-s);border:1px solid var(--amber);color:var(--amber);font-size:13px;line-height:1.5}
 .banner b{display:block;margin-bottom:2px}
 .empty{text-align:center;padding:46px 20px;border:1.5px dashed var(--line);border-radius:var(--r);background:var(--glass)}
@@ -451,13 +455,13 @@ async function sDel(k){
 }
 
 const DKEY='ph.data.v1', IKEY='ph.img.', BKEY='ph.lastBackup';
-let DB = { listings:[], clients:[], rentals:[], comms:[] };
+let DB = { owners:[], listings:[], clients:[], rentals:[], comms:[] };
 const imgCache = {};
 
 async function saveDB(){ await sSet(DKEY, JSON.stringify(DB)); }
 async function loadDB(){
   const raw = await sGet(DKEY);
-  if(raw){ try{ const p=JSON.parse(raw); DB={listings:p.listings||[],clients:p.clients||[],rentals:p.rentals||[],comms:p.comms||[]}; }catch(e){} }
+  if(raw){ try{ const p=JSON.parse(raw); DB={owners:p.owners||[],listings:p.listings||[],clients:p.clients||[],rentals:p.rentals||[],comms:p.comms||[]}; }catch(e){} }
 }
 async function getImg(id){
   if(imgCache[id]) return imgCache[id];
@@ -535,7 +539,7 @@ const TABS = [
   {id:'komisi', label:'Komisi'}
 ];
 const TITLES = {home:'Beranda',listing:'Listing & Owner',klien:'Klien & Follow-up',sewa:'Sewa & Handover',komisi:'Komisi & Deal'};
-let TAB='home', Q='', FILTER={listing:'all',klien:'all',sewa:'all',komisi:'all'};
+let TAB='home', SUB='listing', Q='', FILTER={listing:'all',klien:'all',sewa:'all',komisi:'all'};
 
 function buildNav(){
   $('#nav').innerHTML = TABS.map(t =>
@@ -608,10 +612,14 @@ function render(){
 function bindCards(){
   document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
     const [k,id] = b.dataset.open.split('|');
+    if(k==='owner') detailOwner(id);
     if(k==='listing') detailListing(id);
     if(k==='klien') detailKlien(id);
     if(k==='sewa') detailSewa(id);
     if(k==='komisi') detailKomisi(id);
+  });
+  document.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => {
+    SUB=b.dataset.sub; render();
   });
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
     const [t,v]=b.dataset.f.split('|'); FILTER[t]=v; render();
@@ -671,23 +679,29 @@ function renderHome(){
 /* ---------- LISTING ---------- */
 const TIPE_SHORT = {'Rumah':'Rumah','Ruko':'Ruko','Apartemen':'Apt','Tanah':'Tanah','Gudang':'Gudang','Kantor':'Kantor','Kios':'Kios','Lainnya':'Lainnya'};
 function renderListing(){
+  const seg = '<div class="seg">'+
+    '<button class="seg-b'+(SUB==='listing'?' on':'')+'" data-sub="listing">Listing <i>'+DB.listings.length+'</i></button>'+
+    '<button class="seg-b'+(SUB==='owner'?' on':'')+'" data-sub="owner">Owner <i>'+DB.owners.length+'</i></button>'+
+  '</div>';
+  if(SUB==='owner'){ $('#c-listing').innerHTML = seg + renderOwners(); return; }
   const list = DB.listings
     .filter(l => FILTER.listing==='all' ? true : (FILTER.listing==='closed' ? l.status==='Closing' : l.status===FILTER.listing))
-    .filter(l => match(l,Q))
+    .filter(l => match(l,Q) || ownerNameOf(l).toLowerCase().indexOf(Q.toLowerCase())>-1)
     .sort((a,b)=>(b.updated||'').localeCompare(a.updated||''));
 
-  let h = chips('listing',[['all','Semua'],['Dijual','Dijual'],['Disewakan','Disewakan'],['Jual & Sewa','Jual & sewa'],['closed','Closing']]);
+  let h = seg + chips('listing',[['all','Semua'],['Dijual','Dijual'],['Disewakan','Disewakan'],['Jual & Sewa','Jual & sewa'],['closed','Closing']]);
   h += list.length ? list.map(l => card({
       kind:'listing', id:l.id, spine:TIPE_SHORT[l.tipe]||l.tipe||'Unit',
       tone: l.status==='Closing' ? '' : 'sp-teal',
       body:'<div class="card-top">'+thumbOf(l)+'<div style="min-width:0;flex:1">'+
              '<div class="card-t">'+esc(l.title||l.address||'Tanpa judul')+'</div>'+
-             '<div class="card-s">Owner: '+esc(l.owner||'—')+'</div>'+
+             '<div class="card-s">Owner: '+esc(ownerNameOf(l)||'—')+'</div>'+
              '<div class="card-s">'+esc(l.address||'')+'</div></div></div>'+
            '<div class="card-meta">'+
              (l.priceSell?'<span class="price">'+rpShort(l.priceSell)+'</span>':'')+
              (l.priceRent?'<span class="price rent">'+rpShort(l.priceRent)+'/th</span>':'')+
              '<span class="pill'+(l.status==='Closing'?'':' teal')+'">'+esc(l.status||'—')+'</span>'+
+             (l.cob==='Terbuka'?'<span class="pill">Co-broke</span>':'')+
              ((l.photos||[]).length>1?'<span class="pill num">'+l.photos.length+' foto</span>':'')+
            '</div>'
     })).join('')
@@ -786,6 +800,7 @@ function commCard(c){
       '<div class="card-meta"><span class="price">'+rpShort(commNet(c))+'</span>'+
       '<span class="pill'+(c.pay==='Lunas'?' teal':(c.pay==='DP'?' amber':' brick'))+'">'+esc(c.pay||'Belum cair')+'</span>'+
       (Number(c.split)&&Number(c.split)<100?'<span class="pill num">bagian '+c.split+'%</span>':'')+
+      (c.cobroke==='Ya'?'<span class="pill amber">Co-broke'+(c.cobName?' · '+esc(c.cobName):'')+'</span>':'')+
       '<span class="pill num">nilai '+rpShort(c.value)+'</span></div>'});
 }
 function renderKomisi(){
@@ -927,43 +942,172 @@ const TIPE=['Rumah','Ruko','Apartemen','Tanah','Gudang','Kantor','Kios','Lainnya
 const LSTATUS=['Dijual','Disewakan','Jual & Sewa','Closing'];
 const SERT=['SHM','HGB','SHGB Strata','PPJB','AJB','Girik','Belum tahu'];
 
+/* ---------- OWNER (satu owner bisa punya banyak listing) ---------- */
+function ownerOf(l){ return l && l.ownerId ? DB.owners.find(o=>o.id===l.ownerId) : null; }
+function ownerNameOf(l){ const o=ownerOf(l); return o ? o.name : (l.owner||''); }
+function ownerPhoneOf(l){ const o=ownerOf(l); return o ? o.phone : (l.ownerPhone||''); }
+function listingsOf(ownerId){ return DB.listings.filter(l=>l.ownerId===ownerId); }
+function syncOwnerMirror(o){
+  listingsOf(o.id).forEach(l=>{ l.owner=o.name; l.ownerPhone=o.phone; });
+}
+function migrateOwners(){
+  let changed=false;
+  DB.listings.forEach(l=>{
+    const nm=(l.owner||'').trim();
+    if(!l.ownerId && nm){
+      let o=DB.owners.find(x=>(x.name||'').toLowerCase()===nm.toLowerCase());
+      if(!o){
+        o={id:uid(),name:nm,phone:(l.ownerPhone||'').trim(),note:'',created:todayISO(),updated:todayISO()};
+        DB.owners.unshift(o);
+      } else if(!o.phone && l.ownerPhone){ o.phone=l.ownerPhone.trim(); }
+      l.ownerId=o.id; changed=true;
+    }
+  });
+  return changed;
+}
+function ownerOptions(sel){
+  const list=DB.owners.slice().sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  return '<option value="">— belum ditentukan —</option>'+
+    list.map(o=>'<option value="'+o.id+'"'+(o.id===sel?' selected':'')+'>'+esc(o.name)+
+      (o.phone?' · '+esc(o.phone):'')+' ('+listingsOf(o.id).length+' unit)</option>').join('')+
+    '<option value="__new">+ Owner baru…</option>';
+}
+
+function formOwner(rec, afterSave){
+  const r=rec||{};
+  openSheet(rec?'Ubah owner':'Owner baru',
+    txt('f_oName','Nama owner',r.name,'Pak Tandi')+
+    txt('f_oPhone','No. HP',r.phone,'0812…','tel')+
+    area('f_oNote','Catatan tentang owner ini',r.note,'Bisa dihubungi sore, minta laporan tiap bulan, dst.'),
+    saveFoot);
+  $('#sheetFoot').querySelector('[data-act=cancel]').onclick=closeSheet;
+  $('#sheetFoot').querySelector('[data-act=save]').onclick=async()=>{
+    const nm=$('#f_oName').value.trim();
+    if(!nm){ toast('Nama owner wajib diisi.'); return; }
+    const o=rec||{id:uid(),created:todayISO()};
+    Object.assign(o,{name:nm,phone:$('#f_oPhone').value.trim(),note:$('#f_oNote').value.trim(),updated:todayISO()});
+    if(!rec) DB.owners.unshift(o);
+    syncOwnerMirror(o);
+    await saveDB(); closeSheet(); render();
+    toast('Owner tersimpan.');
+    if(afterSave) afterSave(o);
+  };
+}
+function detailOwner(id){
+  const r=DB.owners.find(x=>x.id===id); if(!r) return;
+  const units=listingsOf(id);
+  openSheet('Detail owner',
+    '<div class="d-hero"><div><h2>'+esc(r.name)+'</h2>'+
+      '<div class="sub">'+units.length+' unit dititipkan</div></div></div>'+
+    '<div class="fieldset">'+
+      row('No. HP','<span class="mono">'+esc(r.phone)+'</span>')+
+      row('Catatan',esc(r.note),1)+
+    '</div>'+
+    '<div class="fieldset"><p class="fs-t">Unit milik '+esc(r.name)+'</p>'+
+      (units.length ? units.map(l=>
+        '<button class="card" style="margin-bottom:8px" data-open="listing|'+l.id+'">'+
+          '<div class="spine '+(l.status==='Closing'?'':'sp-teal')+'"><b>'+esc(TIPE_SHORT[l.tipe]||l.tipe||'Unit')+'</b></div>'+
+          '<div class="card-body"><div class="card-t">'+esc(l.title||l.address||'Tanpa judul')+'</div>'+
+          '<div class="card-s">'+esc(l.area||l.address||'')+'</div>'+
+          '<div class="card-meta">'+
+            (l.priceSell?'<span class="price">'+rpShort(l.priceSell)+'</span>':'')+
+            (l.priceRent?'<span class="price rent">'+rpShort(l.priceRent)+'/th</span>':'')+
+            '<span class="pill'+(l.status==='Closing'?'':' teal')+'">'+esc(l.status||'—')+'</span>'+
+          '</div></div></button>').join('')
+        : '<p style="margin:0;color:var(--ink3);font-size:13px">Belum ada unit. Tambah listing baru, lalu pilih owner ini.</p>')+
+    '</div>',
+    actFoot(!!r.phone));
+  bindCards();
+  if(r.phone) $('#waBtn').href=waLink(r.phone,'Halo '+r.name+', saya dari Gadingpro. ');
+  $('#sheetFoot').querySelector('[data-act=edit]').onclick=()=>formOwner(r);
+  confirmBtn($('#sheetFoot').querySelector('[data-act=del]'),'Hapus',async()=>{
+    listingsOf(id).forEach(l=>{ l.ownerId=''; });
+    DB.owners=DB.owners.filter(x=>x.id!==id);
+    await saveDB(); closeSheet(); render();
+    toast(units.length ? 'Owner dihapus. '+units.length+' unit jadi tanpa owner.' : 'Owner dihapus.');
+  });
+}
+function renderOwners(){
+  const q=Q.toLowerCase();
+  const list=DB.owners
+    .filter(o=>!q || (o.name||'').toLowerCase().indexOf(q)>-1 || (o.phone||'').indexOf(q)>-1)
+    .sort((a,b)=>(a.name||'').localeCompare(b.name||''));
+  if(!list.length) return emptyBox(Q?'Gak ketemu':'Belum ada owner',
+    Q?'Coba kata kunci lain.':'Tekan + untuk catat owner. Satu owner bisa dipakai berkali-kali di banyak listing.');
+  return list.map(o=>{
+    const units=listingsOf(o.id);
+    const aktif=units.filter(l=>l.status!=='Closing').length;
+    return card({kind:'owner',id:o.id,spine:'Owner',tone:units.length?'sp-teal':'',
+      body:'<div class="card-t">'+esc(o.name)+'</div>'+
+        '<div class="card-s mono">'+esc(o.phone||'No. HP belum diisi')+'</div>'+
+        '<div class="card-meta"><span class="pill num">'+units.length+' unit</span>'+
+        (aktif?'<span class="pill teal num">'+aktif+' aktif</span>':'')+
+        (units.length?'<span class="pill num">'+units.slice(0,2).map(l=>esc(TIPE_SHORT[l.tipe]||l.tipe||'unit')).join(', ')+(units.length>2?' +'+(units.length-2):'')+'</span>':'')+
+        '</div>'});
+  }).join('');
+}
+
+/* ---------- LISTING ---------- */
+const COB=['Terbuka','Tertutup','Belum pasti'];
+
 function formListing(rec){
   const r=rec||{};
   resetPhotos(r.photos);
   openSheet(rec?'Ubah listing':'Listing baru',
-    txt('f_title','Nama / judul unit',r.title,'Rumah 2 lantai Taman Palem')+
+    txt('f_title','Nama / judul unit',r.title,'Apartemen Tokyo Riverside 2BR')+
     '<div class="f-row">'+sel('f_tipe','Tipe',TIPE,r.tipe||'Rumah')+sel('f_status','Status',LSTATUS,r.status||'Dijual')+'</div>'+
-    txt('f_address','Alamat',r.address,'Jl. ... blok/no')+
-    txt('f_area','Area / komplek',r.area,'Cengkareng, Jakarta Barat')+
+    txt('f_address','Alamat',r.address,'Tower A lantai 12 unit 05')+
+    txt('f_area','Area / komplek',r.area,'PIK, Jakarta Utara')+
     '<div class="f-row">'+money('f_priceSell','Harga jual',r.priceSell)+money('f_priceRent','Harga sewa / tahun',r.priceRent)+'</div>'+
+    '<div class="fieldset"><p class="fs-t">Pemilik</p>'+
+      '<div class="f"><label for="f_ownerSel">Owner</label><select id="f_ownerSel">'+ownerOptions(r.ownerId)+'</select>'+
+        '<div class="hint">Owner yang sudah pernah dicatat tinggal dipilih — gak usah ketik ulang.</div></div>'+
+      '<div id="newOwnerBox" hidden>'+
+        txt('f_ownerName','Nama owner baru','','Pak Tandi')+
+        txt('f_ownerPhone','No. HP owner baru','','0812…','tel')+
+      '</div>'+
+      txt('f_fee','Komisi disepakati',r.fee,'2,5% atau nominal')+
+      sel('f_cob','Co-broke',COB,r.cob||'Terbuka')+
+      area('f_ownerNote','Catatan khusus unit ini',r.ownerNote,'Kunci di pos satpam, akses viewing weekend saja, dst.')+
+    '</div>'+
     '<div class="fieldset"><p class="fs-t">Spesifikasi</p>'+
       '<div class="f-row">'+txt('f_lt','Luas tanah (m²)',r.lt,'72')+txt('f_lb','Luas bangunan (m²)',r.lb,'110')+'</div>'+
       '<div class="f-row">'+txt('f_kt','Kamar tidur',r.kt,'3')+txt('f_km','Kamar mandi',r.km,'2')+'</div>'+
       sel('f_sert','Sertifikat',SERT,r.sert||'SHM')+
     '</div>'+
-    '<div class="fieldset"><p class="fs-t">Pemilik</p>'+
-      txt('f_owner','Nama owner',r.owner,'Bpk. / Ibu …')+
-      txt('f_ownerPhone','No. HP owner',r.ownerPhone,'0812…','tel')+
-      txt('f_fee','Komisi disepakati',r.fee,'2,5% atau nominal')+
-      area('f_ownerNote','Catatan owner',r.ownerNote,'Kunci di pos satpam, owner bisa dihubungi sore, dst.')+
-    '</div>'+
     photoField('main','Foto unit')+
-    area('f_notes','Catatan lain',r.notes,'Kondisi, akses, riwayat harga, dst.'),
+    area('f_notes','Catatan lain',r.notes,'Kondisi, riwayat harga, dst.'),
     saveFoot);
   bindMoney($('#f_priceSell')); bindMoney($('#f_priceRent'));
   paintPhotos('main');
+  const syncOwner=()=>{ $('#newOwnerBox').hidden = $('#f_ownerSel').value!=='__new'; };
+  $('#f_ownerSel').onchange=syncOwner; syncOwner();
   $('#sheetFoot').querySelector('[data-act=cancel]').onclick=closeSheet;
   $('#sheetFoot').querySelector('[data-act=save]').onclick=async()=>{
     const name=$('#f_title').value.trim()||$('#f_address').value.trim();
     if(!name){ toast('Isi minimal nama unit atau alamatnya.'); return; }
+    let ownerId=$('#f_ownerSel').value;
+    if(ownerId==='__new'){
+      const nm=$('#f_ownerName').value.trim();
+      if(!nm){ toast('Isi nama owner barunya.'); return; }
+      const exist=DB.owners.find(x=>(x.name||'').toLowerCase()===nm.toLowerCase());
+      if(exist){ ownerId=exist.id; }
+      else{
+        const no={id:uid(),name:nm,phone:$('#f_ownerPhone').value.trim(),note:'',created:todayISO(),updated:todayISO()};
+        DB.owners.unshift(no); ownerId=no.id;
+      }
+    }
+    const own=DB.owners.find(x=>x.id===ownerId);
     const o = rec || {id:uid(),created:todayISO()};
     Object.assign(o,{
       title:$('#f_title').value.trim(), tipe:$('#f_tipe').value, status:$('#f_status').value,
       address:$('#f_address').value.trim(), area:$('#f_area').value.trim(),
       priceSell:moneyVal($('#f_priceSell')), priceRent:moneyVal($('#f_priceRent')),
       lt:$('#f_lt').value.trim(), lb:$('#f_lb').value.trim(), kt:$('#f_kt').value.trim(), km:$('#f_km').value.trim(),
-      sert:$('#f_sert').value, owner:$('#f_owner').value.trim(), ownerPhone:$('#f_ownerPhone').value.trim(),
-      fee:$('#f_fee').value.trim(), ownerNote:$('#f_ownerNote').value.trim(), notes:$('#f_notes').value.trim(),
+      sert:$('#f_sert').value, ownerId:ownerId||'',
+      owner: own?own.name:'', ownerPhone: own?own.phone:'',
+      fee:$('#f_fee').value.trim(), cob:$('#f_cob').value,
+      ownerNote:$('#f_ownerNote').value.trim(), notes:$('#f_notes').value.trim(),
       photos: await commitPhotos('main'), updated:todayISO()
     });
     if(!rec) DB.listings.unshift(o);
@@ -973,6 +1117,9 @@ function formListing(rec){
 function detailListing(id){
   const r=DB.listings.find(x=>x.id===id); if(!r) return;
   const spec=[r.lt?r.lt+' m² tanah':'',r.lb?r.lb+' m² bangunan':'',r.kt?r.kt+' KT':'',r.km?r.km+' KM':''].filter(Boolean).join(' · ');
+  const own=ownerOf(r);
+  const oname=ownerNameOf(r), ophone=ownerPhoneOf(r);
+  const lain=own?listingsOf(own.id).filter(l=>l.id!==r.id):[];
   openSheet('Detail listing',
     '<div class="d-hero"><div><h2>'+esc(r.title||r.address||'Tanpa judul')+'</h2>'+
     '<div class="sub">'+esc([r.tipe,r.area].filter(Boolean).join(' · '))+'</div></div></div>'+
@@ -984,15 +1131,24 @@ function detailListing(id){
       row('Sewa / thn','<span class="mono">'+rp(r.priceRent||'')+'</span>')+
       row('Spesifikasi',esc(spec))+
       row('Sertifikat',esc(r.sert))+
+      row('Co-broke','<span class="pill'+(r.cob==='Terbuka'?' teal':(r.cob==='Tertutup'?' brick':''))+'">'+esc(r.cob||'Belum pasti')+'</span>')+
     '</div>'+
     '<div class="fieldset"><p class="fs-t">Pemilik</p>'+
-      row('Nama',esc(r.owner))+row('No. HP','<span class="mono">'+esc(r.ownerPhone)+'</span>')+
-      row('Komisi',esc(r.fee))+row('Catatan',esc(r.ownerNote),1)+
+      (own
+        ? '<button class="card" style="margin-bottom:10px" data-open="owner|'+own.id+'">'+
+            '<div class="spine sp-teal"><b>Owner</b></div><div class="card-body">'+
+            '<div class="card-t">'+esc(own.name)+'</div>'+
+            '<div class="card-s mono">'+esc(own.phone||'No. HP belum diisi')+'</div>'+
+            (lain.length?'<div class="card-meta"><span class="pill num">+'+lain.length+' unit lain</span></div>':'')+
+            '</div></button>'
+        : row('Nama', oname ? esc(oname) : '<span class="pill">Belum ditentukan</span>'))+
+      row('Komisi',esc(r.fee))+
+      row('Catatan unit',esc(r.ownerNote),1)+
     '</div>'+
     (r.notes?'<div class="fieldset"><p class="fs-t">Catatan</p>'+row('Isi',esc(r.notes),1)+'</div>':''),
-    actFoot(!!r.ownerPhone));
-  bindPv();
-  if(r.ownerPhone) $('#waBtn').href=waLink(r.ownerPhone,'Halo '+(r.owner||'')+', saya dari Gadingpro perihal unit '+(r.title||r.address||'')+'.');
+    actFoot(!!ophone));
+  bindPv(); bindCards();
+  if(ophone) $('#waBtn').href=waLink(ophone,'Halo '+(oname||'')+', saya dari Gadingpro perihal unit '+(r.title||r.address||'')+'.');
   $('#sheetFoot').querySelector('[data-act=edit]').onclick=()=>formListing(r);
   confirmBtn($('#sheetFoot').querySelector('[data-act=del]'),'Hapus',async()=>{
     for(const p of (r.photos||[])) await dropImg(p.id);
@@ -1212,6 +1368,15 @@ function formKomisi(rec){
       money('f_gross','Komisi kotor',r.gross)+
       '<div class="hint" id="calcHint"></div>'+
     '</div>'+
+    '<div class="fieldset"><p class="fs-t">Co-broking</p>'+
+      sel('f_cobroke','Deal ini bagi dengan agen lain?',['Tidak','Ya'],r.cobroke||'Tidak')+
+      '<div id="cobBox" hidden>'+
+        txt('f_cobName','Nama agen partner',r.cobName,'Rian')+
+        txt('f_cobOffice','Kantor / agency',r.cobOffice,'Century 21, Ray White, dst.')+
+        txt('f_cobPhone','No. HP partner',r.cobPhone,'0812…','tel')+
+        '<div class="hint">Pembagiannya diatur lewat <b>Bagian saya (%)</b> di atas. Contoh bagi 70:30 &rarr; isi 70.</div>'+
+      '</div>'+
+    '</div>'+
     '<div class="fieldset"><p class="fs-t">Pencairan</p>'+
       sel('f_pay','Status',['Belum cair','DP','Lunas'],r.pay||'Belum cair')+
       '<div class="f"><label for="f_paidDate">Tanggal cair</label><input id="f_paidDate" type="date" value="'+esc(r.paidDate||'')+'"></div>'+
@@ -1231,6 +1396,8 @@ function formKomisi(rec){
   $('#f_gross').addEventListener('input',()=>{touched=true;recalc();});
   recalc();
   $('#f_pick').onchange=e=>{ if(e.target.value) $('#f_prop').value=e.target.value; };
+  const syncCob=()=>{ $('#cobBox').hidden = $('#f_cobroke').value!=='Ya'; };
+  $('#f_cobroke').onchange=syncCob; syncCob();
   $('#sheetFoot').querySelector('[data-act=cancel]').onclick=closeSheet;
   $('#sheetFoot').querySelector('[data-act=save]').onclick=async()=>{
     if(!$('#f_prop').value.trim()){ toast('Isi unit yang di-deal.'); return; }
@@ -1239,7 +1406,9 @@ function formKomisi(rec){
       type:$('#f_type').value, prop:$('#f_prop').value.trim(), client:$('#f_client').value.trim(),
       value:moneyVal($('#f_value')), rate:$('#f_rate').value.trim(), split:num($('#f_split')),
       gross:moneyVal($('#f_gross')), pay:$('#f_pay').value, paidDate:$('#f_paidDate').value,
-      paidAmt:moneyVal($('#f_paidAmt')), closeDate:$('#f_closeDate').value, notes:$('#f_notes').value.trim(), updated:todayISO()
+      paidAmt:moneyVal($('#f_paidAmt')), closeDate:$('#f_closeDate').value, notes:$('#f_notes').value.trim(),
+      cobroke:$('#f_cobroke').value, cobName:$('#f_cobName').value.trim(),
+      cobOffice:$('#f_cobOffice').value.trim(), cobPhone:$('#f_cobPhone').value.trim(), updated:todayISO()
     });
     if(!rec) DB.comms.unshift(o);
     await saveDB(); closeSheet(); render(); toast('Deal tersimpan.');
@@ -1262,8 +1431,18 @@ function detailKomisi(id){
       row('Tanggal cair',fmtDate(r.paidDate))+
       row('Diterima','<span class="mono">'+rp(r.paidAmt||'')+'</span>')+
     '</div>'+
+    (r.cobroke==='Ya'
+      ? '<div class="fieldset"><p class="fs-t">Co-broking</p>'+
+          row('Partner',esc(r.cobName))+
+          row('Kantor',esc(r.cobOffice))+
+          row('No. HP','<span class="mono">'+esc(r.cobPhone)+'</span>')+
+          row('Pembagian','<span class="mono">saya '+esc(r.split!=null?r.split:100)+'% · partner '+(100-Number(r.split!=null?r.split:100))+'%</span>')+
+          row('Bagian partner','<span class="mono">'+rp(Math.round((Number(r.gross)||0)*(100-Number(r.split!=null?r.split:100))/100))+'</span>')+
+        '</div>'
+      : '')+
     (r.notes?'<div class="fieldset"><p class="fs-t">Catatan</p>'+row('Isi',esc(r.notes),1)+'</div>':''),
-    actFoot(false));
+    actFoot(!!(r.cobroke==='Ya' && r.cobPhone)));
+  if(r.cobroke==='Ya' && r.cobPhone) $('#waBtn').href=waLink(r.cobPhone,'Halo '+(r.cobName||'')+', soal deal '+(r.prop||'')+'. ');
   $('#sheetFoot').querySelector('[data-act=edit]').onclick=()=>formKomisi(r);
   confirmBtn($('#sheetFoot').querySelector('[data-act=del]'),'Hapus',async()=>{
     DB.comms=DB.comms.filter(x=>x.id!==id);
@@ -1291,7 +1470,7 @@ function openMenu(){
       '<button data-m="wipe" style="color:var(--brick)"><svg viewBox="0 0 24 24" style="stroke:var(--brick)"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>Hapus semua data</button>'+
     '</div>'+
     '<div class="fieldset" style="margin-top:16px"><p class="fs-t">Isi sekarang</p>'+
-      row('Listing',DB.listings.length)+row('Klien',DB.clients.length)+
+      row('Owner',DB.owners.length)+row('Listing',DB.listings.length)+row('Klien',DB.clients.length)+
       row('Sewa',DB.rentals.length)+row('Deal',DB.comms.length)+row('Foto',allPhotoIds().length)+
       row('Disimpan di',ENGINE)+
       row('Backup terakhir', LASTBACKUP ? fmtDate(LASTBACKUP)+' <span class="pill num">'+dayDiff(LASTBACKUP,todayISO())+' hari lalu</span>' : '<span class="pill brick">Belum pernah</span>')+
@@ -1321,7 +1500,7 @@ async function menuAct(m,btn){
   if(m==='wipe'){
     confirmBtn(btn,'Hapus semua data',async()=>{
       for(const id of allPhotoIds()) await dropImg(id);
-      DB={listings:[],clients:[],rentals:[],comms:[]};
+      DB={owners:[],listings:[],clients:[],rentals:[],comms:[]};
       await saveDB(); closeSheet(); render(); toast('Semua data dihapus.');
     });
     btn.click();
@@ -1336,7 +1515,8 @@ $('#jsonIn').addEventListener('change',e=>{
       if(!p || typeof p!=='object' || !('listings' in p)) throw new Error('bukan file backup');
       toast('Memulihkan…');
       if(p.__images) for(const k in p.__images) await putImg(k,p.__images[k]);
-      DB={listings:p.listings||[],clients:p.clients||[],rentals:p.rentals||[],comms:p.comms||[]};
+      DB={owners:p.owners||[],listings:p.listings||[],clients:p.clients||[],rentals:p.rentals||[],comms:p.comms||[]};
+      migrateOwners();
       await saveDB(); closeSheet(); render(); toast('Data dipulihkan.');
     }catch(err){ toast('File tidak dikenali. Pakai file backup dari Property Hub.'); }
   };
@@ -1344,22 +1524,26 @@ $('#jsonIn').addEventListener('change',e=>{
 });
 async function seed(){
   const d=(n)=>{const x=new Date();x.setDate(x.getDate()+n);const p=v=>String(v).padStart(2,'0');return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate());};
+  const oTandi={id:uid(),name:'Pak Tandi',phone:'081234567890',note:'Punya beberapa unit. Cuma bisa ditelepon di atas jam 4 sore.',created:todayISO(),updated:todayISO()};
+  const oLiana={id:uid(),name:'Ibu Lianawati',phone:'081298765432',note:'Minta laporan viewing tiap akhir bulan.',created:todayISO(),updated:todayISO()};
+  DB.owners.unshift(oTandi,oLiana);
   DB.listings.unshift(
-    {id:uid(),title:'Rumah 2 lantai Taman Palem Lestari',tipe:'Rumah',status:'Dijual',address:'Blok C7 no. 12',area:'Cengkareng, Jakarta Barat',priceSell:2850000000,priceRent:0,lt:'90',lb:'145',kt:'3',km:'3',sert:'SHM',owner:'Bpk. Herman',ownerPhone:'081234567890',fee:'2,5%',ownerNote:'Kunci dipegang satpam pos 2. Owner cuma bisa ditelepon di atas jam 4 sore.',notes:'Sudah renovasi dapur 2024. Owner terbuka nego 5%.',photos:[],created:todayISO(),updated:todayISO()},
-    {id:uid(),title:'Ruko 3 lantai Puri Indah',tipe:'Ruko',status:'Disewakan',address:'Jl. Puri Kencana blok A2',area:'Kembangan, Jakarta Barat',priceSell:0,priceRent:180000000,lt:'60',lb:'170',kt:'1',km:'3',sert:'HGB',owner:'Ibu Lianawati',ownerPhone:'081298765432',fee:'5% dari nilai sewa',ownerNote:'Minimal sewa 2 tahun, bayar di muka.',notes:'Hadap jalan utama, ramai. Cocok F&B atau klinik.',photos:[],created:todayISO(),updated:todayISO()}
+    {id:uid(),title:'Apartemen Tokyo Riverside 2BR',tipe:'Apartemen',status:'Jual & Sewa',address:'Tower A lantai 12 unit 05',area:'PIK, Jakarta Utara',priceSell:850000000,priceRent:45000000,lt:'',lb:'36',kt:'2',km:'1',sert:'SHGB Strata',ownerId:oTandi.id,owner:oTandi.name,ownerPhone:oTandi.phone,fee:'2,5%',cob:'Terbuka',ownerNote:'Kunci dipegang resepsionis tower A.',notes:'Full furnished, view sungai.',photos:[],created:todayISO(),updated:todayISO()},
+    {id:uid(),title:'Apartemen Green Bay Studio',tipe:'Apartemen',status:'Disewakan',address:'Tower Coral lantai 8',area:'Pluit, Jakarta Utara',priceSell:0,priceRent:38000000,lt:'',lb:'24',kt:'1',km:'1',sert:'SHGB Strata',ownerId:oTandi.id,owner:oTandi.name,ownerPhone:oTandi.phone,fee:'5% dari nilai sewa',cob:'Terbuka',ownerNote:'Owner sama dengan unit Tokyo Riverside.',notes:'Cocok buat karyawan, dekat mall.',photos:[],created:todayISO(),updated:todayISO()},
+    {id:uid(),title:'Ruko 3 lantai Puri Indah',tipe:'Ruko',status:'Disewakan',address:'Jl. Puri Kencana blok A2',area:'Kembangan, Jakarta Barat',priceSell:0,priceRent:180000000,lt:'60',lb:'170',kt:'1',km:'3',sert:'HGB',ownerId:oLiana.id,owner:oLiana.name,ownerPhone:oLiana.phone,fee:'5% dari nilai sewa',cob:'Tertutup',ownerNote:'Minimal sewa 2 tahun, bayar di muka.',notes:'Hadap jalan utama. Cocok F&B atau klinik.',photos:[],created:todayISO(),updated:todayISO()}
   );
   DB.clients.unshift(
-    {id:uid(),name:'Pak Andi Wijaya',phone:'081377788899',status:'Survey',source:'Meta Ads',want:'Rumah',mode:'Beli',area:'Taman Palem / Green Ville',budgetMin:2000000000,budgetMax:3000000000,req:'Minimal 3 KT, hadap selatan/timur, carport 2 mobil. Butuh SHM buat KPR BCA.',next:d(-1),notes:'Sudah survey 2 unit minggu lalu.',log:[{d:d(-8),t:'Telepon pertama, jelasin 3 opsi unit.'},{d:d(-3),t:'Survey Taman Palem blok C7, respon positif.'}],created:todayISO(),updated:todayISO()},
+    {id:uid(),name:'Pak Andi Wijaya',phone:'081377788899',status:'Survey',source:'Meta Ads',want:'Apartemen',mode:'Beli',area:'PIK / Pluit',budgetMin:700000000,budgetMax:1000000000,req:'Minimal 2 KT, furnished, sertifikat aman buat KPA BCA.',next:d(-1),notes:'Sudah survey 2 unit minggu lalu.',log:[{d:d(-8),t:'Telepon pertama, jelasin 3 opsi unit.'},{d:d(-3),t:'Survey Tokyo Riverside, respon positif.'}],created:todayISO(),updated:todayISO()},
     {id:uid(),name:'Ibu Sari',phone:'081211122233',status:'Nego',source:'Referral',want:'Ruko',mode:'Sewa',area:'Puri / Kembangan',budgetMin:120000000,budgetMax:200000000,req:'Buat klinik gigi. Butuh listrik minimal 5500 watt dan parkir 3 mobil.',next:d(2),notes:'Nawar 165jt/tahun, owner minta 180jt.',log:[{d:d(-5),t:'Kirim penawaran ruko Puri Indah A2.'}],created:todayISO(),updated:todayISO()}
   );
   DB.rentals.unshift(
-    {id:uid(),prop:'Apartemen Puri Mansion 2BR',tenant:'Mr. Kim Jae-won',tenantPhone:'081355566677',price:96000000,deposit:16000000,start:d(-320),end:d(45),status:'Berjalan',
-     hoIn:{date:d(-320),listrik:'Token, sisa 42 kWh',air:'118 m³',note:'AC 2 unit normal. Kompor tanam lengkap. Kunci 2 set + akses card 2. Noda kecil di karpet ruang tamu (sudah difoto).',photos:[]},
+    {id:uid(),prop:'Apartemen Green Bay Studio',tenant:'Mr. Kim Jae-won',tenantPhone:'081355566677',price:38000000,deposit:6000000,start:d(-320),end:d(45),status:'Berjalan',
+     hoIn:{date:d(-320),listrik:'Token, sisa 42 kWh',air:'118 m³',note:'AC normal. Kompor tanam lengkap. Kunci 2 set + akses card 2. Noda kecil di karpet ruang tamu.',photos:[]},
      hoOut:{date:'',listrik:'',air:'',note:'',photos:[]},notes:'Perpanjangan ditanyakan H-60.',created:todayISO(),updated:todayISO()}
   );
   DB.comms.unshift(
-    {id:uid(),type:'Sewa',prop:'Apartemen Puri Mansion 2BR',client:'Mr. Kim Jae-won',value:96000000,rate:'5',split:100,gross:4800000,pay:'Lunas',paidDate:d(-315),paidAmt:4800000,closeDate:d(-320),notes:'',created:todayISO(),updated:todayISO()},
-    {id:uid(),type:'Jual',prop:'Rumah 2 lantai Taman Palem Lestari',client:'Pak Andi Wijaya',value:2750000000,rate:'2,5',split:70,gross:68750000,pay:'DP',paidDate:d(-6),paidAmt:20000000,closeDate:d(-14),notes:'Co-broking sama Rian, bagi 70:30.',created:todayISO(),updated:todayISO()}
+    {id:uid(),type:'Sewa',prop:'Apartemen Green Bay Studio',client:'Mr. Kim Jae-won',value:38000000,rate:'5',split:100,gross:1900000,pay:'Lunas',paidDate:d(-315),paidAmt:1900000,closeDate:d(-320),cobroke:'Tidak',cobName:'',cobOffice:'',cobPhone:'',notes:'',created:todayISO(),updated:todayISO()},
+    {id:uid(),type:'Jual',prop:'Apartemen Tokyo Riverside 2BR',client:'Pak Andi Wijaya',value:820000000,rate:'2,5',split:70,gross:20500000,pay:'DP',paidDate:d(-6),paidAmt:8000000,closeDate:d(-14),cobroke:'Ya',cobName:'Rian',cobOffice:'Century 21 Puri',cobPhone:'081399911122',notes:'Rian yang bawa pembeli, bagi 70:30.',created:todayISO(),updated:todayISO()}
   );
   await saveDB();
 }
@@ -1414,7 +1598,7 @@ $('#btnSearch').onclick=()=>{
 let sT;
 $('#searchInput').addEventListener('input',e=>{ clearTimeout(sT); sT=setTimeout(()=>{ Q=e.target.value.trim(); render(); },180); });
 $('#fab').onclick=()=>{
-  if(TAB==='listing') formListing(null);
+  if(TAB==='listing') { SUB==='owner' ? formOwner(null) : formListing(null); }
   else if(TAB==='klien') formKlien(null);
   else if(TAB==='sewa') formSewa(null);
   else if(TAB==='komisi') formKomisi(null);
@@ -1437,6 +1621,7 @@ if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){
   const st = await sGet(TKEY);
   if(st==='dark' || st==='light'){ if(st!==THEME) applyTheme(st); }
   LASTBACKUP = await sGet(BKEY);
+  if(migrateOwners()) await saveDB();
   go('home');
   checkBackupReminder();
   if(!HAS_WS && !HAS_LS){
